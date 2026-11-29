@@ -33,6 +33,7 @@ This is an addon for Rechiseled: Create, not a replacement. You still need Rechi
 - Works with a **Repackager** like Mechanical Crafters do: one package per recipe
   - Frogport -> barrel -> Repackager -> belt or chute into the chisel
   - Or a Packager on top of the chisel
+- Works with **Factory Gauges**: a gauge for a chiseled block with the original as its input makes the chisel craft it
 - The chisel does one order at a time, other packages wait on the belt
 - Leftover items come out unchanged
 - Works with every Rechiseled variant, including Chipped through Rechiseled Chipped
