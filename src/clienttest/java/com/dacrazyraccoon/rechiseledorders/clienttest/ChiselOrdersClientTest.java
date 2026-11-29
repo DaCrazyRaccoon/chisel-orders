@@ -140,6 +140,8 @@ public final class ChiselOrdersClientTest {
         int maxOrdersAtOnce;
         /** Output items that carried components beyond the item's defaults. */
         int nonPlainOutputs;
+        /** A storage packager whose boxes are carried to this lane's packager (like a frogport). */
+        BlockPos feeder;
         int refusals;
         volatile boolean finished;
 
@@ -370,6 +372,16 @@ public final class ChiselOrdersClientTest {
                 item.discard();
             }
         }
+        for (Lane lane : lanes) {
+            if (lane.feeder == null)
+                continue;
+            IItemHandler out = level.getCapability(Capabilities.ItemHandler.BLOCK, lane.feeder, null);
+            if (out != null) {
+                ItemStack box = out.extractItem(0, 1, false);
+                if (!box.isEmpty())
+                    lane.pending.add(box);
+            }
+        }
         // the end-to-end network: carry boxes from the storage packager to the chisel lane (like a frogport)
         if (e2e != null && storagePackager != null) {
             IItemHandler out = level.getCapability(Capabilities.ItemHandler.BLOCK, storagePackager, null);
@@ -449,6 +461,7 @@ public final class ChiselOrdersClientTest {
                 {"N", "Plain box", "into chisel"},
                 {"O", "Two orders", "one at a time"},
                 {"P", "Forged target", "comes out plain"},
+                {"Q", "Factory Gauge", "barky from wool"},
         };
         onServer(() -> {
             ServerLevel level = level();
@@ -492,6 +505,57 @@ public final class ChiselOrdersClientTest {
             }
         });
         e2e = lane("K");
+        buildGaugeSetup();
+    }
+
+    /**
+     * Q: a real Factory Gauge for barky black wool, fed by a black wool gauge, on its own little network
+     * (chest with black wool + packager + Stock Link). The gauge's own request must make exactly barky wool.
+     */
+    private void buildGaugeSetup() {
+        Lane q = lane("Q");
+        onServer(() -> {
+            ServerLevel level = level();
+            BlockPos base = q.chisel.offset(0, 0, 6);
+            BlockPos chest = base.south();
+            level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3);
+            if (level.getBlockEntity(chest) instanceof ChestBlockEntity c)
+                c.setItem(0, new ItemStack(wool, 16));
+            level.setBlock(base, withProperty(block("create", "packager").defaultBlockState(), "facing", "north"), 3);
+            level.setBlock(base.above(), withProperty(block("create", "stock_link").defaultBlockState(), "face", "floor"), 3);
+            q.feeder = base;
+            java.util.UUID network = com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour.get(level, base.above(),
+                    com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.TYPE).freqId;
+
+            // two gauges on a little wall next to the chest
+            BlockPos wall = base.offset(2, 0, 1);
+            level.setBlock(wall, Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(wall.above(), Blocks.STONE.defaultBlockState(), 3);
+            BlockState gauge = withProperty(withProperty(block("create", "factory_gauge").defaultBlockState(), "face", "wall"), "facing", "north");
+            BlockPos inPos = wall.north();
+            BlockPos outPos = wall.above().north();
+            level.setBlock(inPos, gauge, 3);
+            level.setBlock(outPos, gauge, 3);
+            var slot = com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlock.PanelSlot.TOP_LEFT;
+            var inPanel = new com.simibubi.create.content.logistics.factoryBoard.FactoryPanelPosition(inPos, slot);
+            var outPanel = new com.simibubi.create.content.logistics.factoryBoard.FactoryPanelPosition(outPos, slot);
+            for (var pp : List.of(inPanel, outPanel)) {
+                var be = (com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlockEntity) level.getBlockEntity(pp.pos());
+                be.addPanel(pp.slot(), network);
+                be.panels.get(pp.slot()).setFilter(new ItemStack(pp == inPanel ? wool : woolA));
+                be.notifyUpdate();
+            }
+            var out = com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBehaviour.at(level, outPanel);
+            out.addConnection(inPanel);
+            out.targetedBy.get(inPanel).amount = 4;
+            out.recipeOutput = 4;
+            out.recipeAddress = "chisel";
+            out.count = 4;
+            out.upTo = true;
+            out.blockEntity.notifyUpdate();
+            return null;
+        });
+        expect(q, Map.of(woolA, 4));
     }
 
     private void placeCamera() {

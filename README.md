@@ -24,6 +24,13 @@ logistics network the same way you order crafting recipes for Mechanical Crafter
 The network sends the source blocks (for example plain black wool) to the chisel, and the chisel makes
 exactly the variants and amounts you ordered.
 
+## Factory Gauges
+
+A Factory Gauge works too. Set the gauge to the chiseled block (for example barky black wool), connect the
+original block's gauge as its only input, and set the recipe address to your chisel. When the gauge requests
+more, the chisel makes exactly the gauge's block from the input. Gauges with a crafting arrangement or several
+inputs are left alone, so Mechanical Crafter setups work as before.
+
 ## Details
 
 - Use the **Mechanical Chiseling** tab, not Rechiseled's own "Chiseling" tab. That tab shows every variant of
