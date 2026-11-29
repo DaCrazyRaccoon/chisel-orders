@@ -92,6 +92,36 @@ class JobLedgerTest {
     }
 
     @Test
+    void sanitizeMergesClampsAndCaps() {
+        // duplicates merged, clamped to the 10 wool the order contains, self-jobs and other inputs dropped
+        List<JobSpec<String>> safe = JobLedger.sanitize(List.of(
+                new JobSpec<>("wool", "woolA", 6), new JobSpec<>("wool", "woolA", 6),
+                new JobSpec<>("wool", "woolB", 1_000_000), new JobSpec<>("wool", "wool", 5),
+                new JobSpec<>("stone", "stoneA", 3)), Map.of("wool", 10), 4096);
+        assertEquals(List.of(new JobSpec<>("wool", "woolA", 10)), safe);
+        // a huge count is limited by maxCount even when the order claims more
+        assertEquals(List.of(new JobSpec<>("wool", "woolA", 4096)),
+                JobLedger.sanitize(List.of(new JobSpec<>("wool", "woolA", Integer.MAX_VALUE)), Map.of("wool", Integer.MAX_VALUE), 4096));
+        // at most MAX_JOBS_PER_ORDER different jobs
+        List<JobSpec<String>> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 1000; i++)
+            many.add(new JobSpec<>("wool", "variant" + i, 1));
+        assertEquals(JobLedger.MAX_JOBS_PER_ORDER, JobLedger.sanitize(many, Map.of("wool", 5000), 4096).size());
+    }
+
+    @Test
+    void totalJobsAreCapped() {
+        JobLedger<String> l = new JobLedger<>();
+        for (int order = 0; order < 100; order++) {
+            List<JobSpec<String>> specs = new java.util.ArrayList<>();
+            for (int i = 0; i < JobLedger.MAX_JOBS_PER_ORDER; i++)
+                specs.add(new JobSpec<>("wool", "v" + i, 1));
+            l.registerOrder(order, specs, 0);
+        }
+        assertEquals(JobLedger.MAX_JOBS_TOTAL, l.jobs().size());
+    }
+
+    @Test
     void chiselOrderWithoutValidJobsPassesItemsThrough() {
         JobLedger<String> l = new JobLedger<>();
         l.registerOrder(8, List.of(), 0, true);

@@ -138,6 +138,8 @@ public final class ChiselOrdersClientTest {
         final List<String> boxSummaries = new ArrayList<>();
         /** Most different orders the chisel held at once, and how often it refused a waiting package. */
         int maxOrdersAtOnce;
+        /** Output items that carried components beyond the item's defaults. */
+        int nonPlainOutputs;
         int refusals;
         volatile boolean finished;
 
@@ -354,8 +356,11 @@ public final class ChiselOrdersClientTest {
                 if (now - since < 15)
                     continue;
                 ItemStack taken = held.extractItem(0, 64, false);
-                if (!taken.isEmpty())
+                if (!taken.isEmpty()) {
                     lane.tally.merge(taken.getItem(), taken.getCount(), Integer::sum);
+                    if (!ItemStack.isSameItemSameComponents(taken, new ItemStack(taken.getItem())))
+                        lane.nonPlainOutputs += taken.getCount();
+                }
                 lane.depotSince.remove(depot);
             }
             for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, lane.area())) {
@@ -443,6 +448,7 @@ public final class ChiselOrdersClientTest {
                 {"M", "Repackager", "box into chisel"},
                 {"N", "Plain box", "into chisel"},
                 {"O", "Two orders", "one at a time"},
+                {"P", "Forged target", "comes out plain"},
         };
         onServer(() -> {
             ServerLevel level = level();
@@ -599,6 +605,17 @@ public final class ChiselOrdersClientTest {
             o.intoChisel.add(orderBox(1014, context(wool, 2, woolB, 2), wool, 2));
             expect(o, Map.of(woolA, 3, woolB, 2));
 
+            // P: a modified client sends a job whose target carries a custom name and an enchantment glint.
+            // The chisel must make plain barky black wool.
+            Lane pl = lane("P");
+            ItemStack forged = new ItemStack(woolA);
+            forged.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Forged"));
+            forged.set(net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+            List<CraftingEntry> forgedJobs = List.of(ChiselEncoding.encode(new ItemStack(wool), forged, 2));
+            pl.pending.add(orderBox(1015, new PackageOrderWithCrafts(
+                    new PackageOrder(List.of(new BigItemStack(new ItemStack(wool), 2))), forgedJobs), wool, 2));
+            expect(pl, Map.of(woolA, 2));
+
             // N: a plain package (no order) put into the chisel is opened and chiseled normally
             Lane n = lane("N");
             n.intoChisel.add(PackageItem.containing(List.of(new ItemStack(wool, 2))));
@@ -697,6 +714,9 @@ public final class ChiselOrdersClientTest {
                     m.boxSummaries.size() == 3 && boxSet.contains("black_wool=3 :barky_black_wool=3")
                             && boxSet.contains("black_wool=2 :knitted_black_wool=2") && boxSet.contains("black_wool=1 :"),
                     String.valueOf(m.boxSummaries));
+            Lane forgedLane = lane("P");
+            check("P: forged target components were ignored (every output is a plain item)",
+                    forgedLane.nonPlainOutputs == 0 && forgedLane.total() == 2, "nonPlain=" + forgedLane.nonPlainOutputs);
             Lane o = lane("O");
             check("O: the second order's package waited outside until the first order was done",
                     o.maxOrdersAtOnce == 1 && o.refusals > 0, "maxOrdersAtOnce=" + o.maxOrdersAtOnce + " refusals=" + o.refusals);

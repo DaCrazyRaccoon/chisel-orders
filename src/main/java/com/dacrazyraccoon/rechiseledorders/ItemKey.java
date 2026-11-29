@@ -13,6 +13,11 @@ public final class ItemKey {
         this.hash = ItemStack.hashItemAndComponents(stack);
     }
 
+    /** The item with its default components only. */
+    public static ItemKey plain(net.minecraft.world.item.Item item) {
+        return new ItemKey(new ItemStack(item));
+    }
+
     public static ItemKey of(ItemStack stack) {
         return new ItemKey(stack.copyWithCount(1));
     }

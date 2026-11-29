@@ -30,6 +30,11 @@ import java.util.Set;
  */
 public final class JobLedger<K> {
 
+    /** Most chisel jobs one order may register (the job list comes from the client). */
+    public static final int MAX_JOBS_PER_ORDER = 64;
+    /** Most chisel jobs one chisel keeps in total. */
+    public static final int MAX_JOBS_TOTAL = 512;
+
     /** Orders remembered for de-duplication of repeated job lists. */
     public static final int MAX_KNOWN_ORDERS = 256;
     /** Jobs that never get their items (stock ran out mid-order etc.) are dropped after this long. */
@@ -121,11 +126,42 @@ public final class JobLedger<K> {
         for (JobSpec<K> spec : specs) {
             if (spec.count() <= 0)
                 continue;
+            if (jobs.size() >= MAX_JOBS_TOTAL)
+                break;
             jobs.add(new Job<>(orderId, spec.input(), spec.target(), spec.count(), now));
             any = true;
         }
         if (any || chiselOrder)
             ordersWithJobs.add(orderId);
+    }
+
+    /**
+     * Makes a client-supplied job list safe to store: identical (input, target) jobs are merged, every job is
+     * clamped to what the order itself contains of that input and to {@code maxCount}, empty jobs are dropped,
+     * and at most {@link #MAX_JOBS_PER_ORDER} jobs are kept.
+     *
+     * @param orderedByInput how many of each input the order contains (from the order's own stack list)
+     */
+    public static <K> List<JobSpec<K>> sanitize(List<JobSpec<K>> specs, java.util.Map<K, Integer> orderedByInput, int maxCount) {
+        java.util.Map<List<K>, Integer> merged = new java.util.LinkedHashMap<>();
+        java.util.Map<K, Integer> left = new java.util.HashMap<>(orderedByInput);
+        for (JobSpec<K> spec : specs) {
+            if (spec.count() <= 0 || spec.input().equals(spec.target()))
+                continue;
+            List<K> key = List.of(spec.input(), spec.target());
+            if (!merged.containsKey(key) && merged.size() >= MAX_JOBS_PER_ORDER)
+                continue;
+            int available = Math.max(0, left.getOrDefault(spec.input(), 0));
+            int already = merged.getOrDefault(key, 0);
+            int take = (int) Math.min(Math.min((long) spec.count(), available), Math.max(0, maxCount - already));
+            if (take <= 0)
+                continue;
+            left.put(spec.input(), available - take);
+            merged.merge(key, take, Integer::sum);
+        }
+        List<JobSpec<K>> out = new ArrayList<>();
+        merged.forEach((key, count) -> out.add(new JobSpec<>(key.get(0), key.get(1), count)));
+        return out;
     }
 
     /** Adds delivered items of an order to the buffer. */

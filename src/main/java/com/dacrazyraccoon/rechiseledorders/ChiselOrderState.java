@@ -86,7 +86,12 @@ public final class ChiselOrderState {
                     RechiseledOrders.LOGGER.warn("Ignoring chisel job {} -> {}: not a valid chiseling for this chisel",
                             spec.input(), spec.target());
             }
-            ledger.registerOrder(orderId, valid, now, !asked.isEmpty());
+            java.util.Map<ItemKey, Integer> ordered = new java.util.HashMap<>();
+            for (com.simibubi.create.content.logistics.BigItemStack s : context.stacks())
+                if (s != null && !s.stack.isEmpty() && s.count > 0)
+                    ordered.merge(ItemKey.plain(s.stack.getItem()), s.count, (a, b) -> (int) Math.min((long) a + b, Integer.MAX_VALUE));
+            List<JobLedger.JobSpec<ItemKey>> safe = JobLedger.sanitize(valid, ordered, OrdersConfig.bufferCapacity());
+            ledger.registerOrder(orderId, safe, now, !asked.isEmpty());
         }
         for (ItemStack stack : items) {
             if (stack.isEmpty())
@@ -235,7 +240,7 @@ public final class ChiselOrderState {
             ItemStack target = ItemStack.parseOptional(registries, j.getCompound("Target"));
             if (input.isEmpty() || target.isEmpty())
                 continue;
-            jobs.add(new JobLedger.Job<>(j.getInt("Order"), ItemKey.of(input), ItemKey.of(target),
+            jobs.add(new JobLedger.Job<>(j.getInt("Order"), ItemKey.plain(input.getItem()), ItemKey.plain(target.getItem()),
                     j.getInt("Remaining"), j.getLong("Activity")));
         }
         List<JobLedger.Entry<ItemKey>> buffer = new ArrayList<>();
@@ -259,8 +264,8 @@ public final class ChiselOrderState {
             ItemStack in = ItemStack.parseOptional(registries, tag.getCompound("CurrentInput"));
             ItemStack out = ItemStack.parseOptional(registries, tag.getCompound("CurrentTarget"));
             if (!in.isEmpty() && !out.isEmpty()) {
-                currentInput = ItemKey.of(in);
-                currentTarget = ItemKey.of(out);
+                currentInput = ItemKey.plain(in.getItem());
+                currentTarget = ItemKey.plain(out.getItem());
             }
         }
     }

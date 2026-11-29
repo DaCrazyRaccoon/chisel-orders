@@ -44,7 +44,7 @@ public final class ChiselOrderClient {
         Map<ItemKey, Integer> ordered = new LinkedHashMap<>();
         for (BigItemStack stack : order.stacks())
             if (!stack.stack.isEmpty() && stack.count > 0)
-                ordered.merge(ItemKey.of(stack.stack), stack.count, Integer::sum);
+                ordered.merge(ItemKey.plain(stack.stack.getItem()), stack.count, Integer::sum);
 
         List<JobLedger.JobSpec<ItemKey>> jobs = OrderPlanner.allocate(ordered, wanted);
         if (jobs.isEmpty())

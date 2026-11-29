@@ -14,3 +14,18 @@ description='''DEV ONLY. Builds test setups in a flat world, runs them where you
     versionRange="[1,)"
     ordering="AFTER"
     side="BOTH"
+
+# Load after the mods the test drives, like the main mod does.
+[[dependencies.rechiseledorders_clienttest]]
+    modId="create"
+    type="required"
+    versionRange="[6.0.10,)"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.rechiseledorders_clienttest]]
+    modId="rechiseledcreate"
+    type="required"
+    versionRange="[1.1.1,)"
+    ordering="AFTER"
+    side="BOTH"

@@ -70,7 +70,10 @@ public final class ChiselEncoding {
         if (input.stack.isEmpty() || input.count != 1 || marker.stack.isEmpty() || marker.count != 0
                 || !isMarked(marker.stack) || isMarked(input.stack))
             return Optional.empty();
-        return Optional.of(new JobLedger.JobSpec<>(ItemKey.of(input.stack), ItemKey.of(unmark(marker.stack)),
+        // Security: the order context comes from the client. Only the ITEM of input and target is used; any
+        // components the client attached (names, enchantments, attributes, ...) are dropped, so a job can never
+        // produce anything but a plain chiseled block, and only plain items are ever chiseled by a job.
+        return Optional.of(new JobLedger.JobSpec<>(ItemKey.plain(input.stack.getItem()), ItemKey.plain(marker.stack.getItem()),
                 entry.count()));
     }
 
