@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.dacrazyraccoon.rechiseledorders.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MechanicalChiselBlockEntityMixin",
+    "PackageRepackageHelperMixin",
+    "PackagerBlockEntityMixin"
+  ],
+  "client": [
+    "StockKeeperRequestScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

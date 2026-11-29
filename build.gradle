@@ -1,0 +1,222 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+// Minecraft 1.21.1 ships Java 21.
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// ---------------------------------------------------------------------------
+// Dependencies: compile-only against the EXACT jars installed in the pack
+// (read-only). Create's Ponder/Catnip and Flywheel live inside the Create jar
+// as jar-in-jar, so those nested jars are extracted into build/ first.
+// Nothing from another mod is ever packaged into our jar.
+// ---------------------------------------------------------------------------
+def packMods = file(project.property('pack_mods_dir'))
+def packJar = { String name -> new File(packMods, project.property(name).toString()) }
+def createJarFile = packJar('create_jar')
+def createNestedDir = layout.buildDirectory.dir('createNested')
+
+def extractCreateNested = tasks.register('extractCreateNested', Copy) {
+    inputs.file(createJarFile)
+    from(zipTree(createJarFile)) {
+        include 'META-INF/jarjar/ponder-*.jar'
+        include 'META-INF/jarjar/flywheel-*.jar'
+        include 'META-INF/jarjar/registrate-*.jar'
+        eachFile { it.path = it.name }
+    }
+    includeEmptyDirs = false
+    into createNestedDir
+}
+
+sourceSets {
+    // Visible in-game automated test (a dev client you can watch). Separate test mod; never part of the release jar.
+    clienttest
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        rechiseledorders_clienttest {
+            sourceSet(sourceSets.clienttest)
+        }
+    }
+
+    runs {
+        // Manual dev client: this mod + the pack's Create/Rechiseled/Chipped/JEI/EMI (copied by prepareDevMods).
+        client {
+            client()
+            gameDirectory = project.file('run')
+            loadedMods = [mods."${mod_id}"]
+        }
+        // Dedicated server with this mod + the pack's server-side dependencies (no JEI/EMI), to check it boots.
+        server {
+            server()
+            gameDirectory = project.file('run-server')
+            programArgument '--nogui'
+            loadedMods = [mods."${mod_id}"]
+        }
+        // Automated test you can watch: opens a flat creative world, builds every test setup in front of the
+        // player, runs them, writes run-test/rechiseledorders-test-report.txt and quits. Sound is muted.
+        // Pass -Prechiseledorders.keepOpen=true to leave the game open afterwards.
+        testClient {
+            client()
+            gameDirectory = project.file('run-test')
+            loadedMods = [mods."${mod_id}", mods.rechiseledorders_clienttest]
+            systemProperty 'rechiseledorders.keepOpen', (project.findProperty('rechiseledorders.keepOpen') ?: 'false').toString()
+        }
+    }
+}
+
+neoForge.addModdingDependenciesTo(sourceSets.clienttest)
+
+def compileDeps = [createJarFile, packJar('rechiseled_jar'), packJar('rechiseledcreate_jar'), packJar('jei_jar'),
+                   new File(packMods, 'supermartijn642corelib-1.1.24-neoforge-mc1.21.jar')]
+
+dependencies {
+    compileOnly files(compileDeps)
+    compileOnly fileTree(dir: createNestedDir, include: '*.jar').builtBy(extractCreateNested)
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    clienttestImplementation sourceSets.main.output
+    clienttestCompileOnly files(compileDeps)
+    clienttestCompileOnly files(new File(packMods, 'emi-1.1.24+1.21.1+neoforge.jar'))
+    clienttestCompileOnly fileTree(dir: createNestedDir, include: '*.jar').builtBy(extractCreateNested)
+}
+
+tasks.named('compileJava') { dependsOn extractCreateNested }
+tasks.named('compileClienttestJava') { dependsOn extractCreateNested }
+
+// Copies the dependency mods from the pack (read-only source) into the run folders. Never writes into the pack.
+def serverMods = project.property('dev_server_mods').toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+def clientMods = project.property('dev_client_mods').toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+
+// Writes the options the automated runs need: no accessibility onboarding, no pause on focus loss, all
+// sound muted. Other existing options are kept.
+def writeTestOptions = { File options ->
+    def wanted = ['onboardAccessibility': 'false', 'pauseOnLostFocus': 'false', 'soundCategory_master': '0.0',
+                  'tutorialStep': 'none', 'joinedFirstServer': 'true']
+    def lines = options.exists() ? options.readLines() : []
+    def seen = [] as Set
+    lines = lines.collect { line ->
+        def key = line.contains(':') ? line.substring(0, line.indexOf(':')) : line
+        if (wanted.containsKey(key)) {
+            seen << key
+            return key + ':' + wanted[key]
+        }
+        return line
+    }
+    wanted.each { k, v -> if (!seen.contains(k)) lines << (k + ':' + v) }
+    options.parentFile.mkdirs()
+    options.text = lines.join(System.lineSeparator()) + System.lineSeparator()
+}
+
+tasks.register('prepareTestMods', Copy) {
+    (serverMods + clientMods).each { name -> from new File(packMods, name) }
+    into 'run-test/mods'
+    doLast { writeTestOptions(file('run-test/options.txt')) }
+}
+
+tasks.register('prepareDevMods', Copy) {
+    (serverMods + clientMods).each { name -> from new File(packMods, name) }
+    into 'run/mods'
+    doLast { writeTestOptions(file('run/options.txt')) }
+}
+
+tasks.register('prepareServerMods', Copy) {
+    serverMods.each { name -> from new File(packMods, name) }
+    into 'run-server/mods'
+    doLast {
+        file('run-server/eula.txt').text = 'eula=true' + System.lineSeparator()
+        def props = file('run-server/server.properties')
+        if (!props.exists())
+            props.text = ['online-mode=false', 'server-port=25599', 'spawn-protection=0', ''].join(System.lineSeparator())
+    }
+}
+
+afterEvaluate {
+    tasks.named('runServer') { dependsOn 'prepareServerMods' }
+    tasks.named('runTestClient') { dependsOn 'prepareTestMods' }
+    tasks.named('runClient') { dependsOn 'prepareDevMods' }
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events = ['passed', 'failed', 'skipped']
+        exceptionFormat = 'full'
+    }
+}
+
+// Expand ${...} properties in the mod metadata template.
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    var replaceProperties = [
+            minecraft_version_range       : minecraft_version_range,
+            neo_version_range             : neo_version_range,
+            loader_version_range          : loader_version_range,
+            create_version_range          : create_version_range,
+            rechiseled_version_range      : rechiseled_version_range,
+            rechiseledcreate_version_range: rechiseledcreate_version_range,
+            mod_id                        : mod_id,
+            mod_name                      : mod_name,
+            mod_license                   : mod_license,
+            mod_version                   : mod_version,
+            mod_authors                   : mod_authors,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Xlint:-processing', '-Xlint:-serial', '-Xlint:-classfile', '-Xlint:-options']
+}
+
+jar {
+    archiveFileName = "${mod_id}-${version}-neoforge-${minecraft_version}.jar"
+    manifest {
+        attributes(
+                'Specification-Title'   : mod_id,
+                'Specification-Vendor'  : mod_authors,
+                'Specification-Version' : '1',
+                'Implementation-Title'  : mod_name,
+                'Implementation-Version': version,
+                'Implementation-Vendor' : mod_authors,
+        )
+    }
+}
+
+// Copy the finished jar to the project root so it is easy to find.
+tasks.register('copyJarToRoot') {
+    dependsOn jar
+    def built = jar.archiveFile
+    def target = file("${mod_id}-${version}-neoforge-${minecraft_version}.jar")
+    doLast {
+        java.nio.file.Files.copy(built.get().asFile.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+tasks.named('build') { finalizedBy 'copyJarToRoot' }

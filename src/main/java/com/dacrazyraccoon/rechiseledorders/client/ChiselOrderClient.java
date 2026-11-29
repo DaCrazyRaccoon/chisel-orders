@@ -1,0 +1,60 @@
+package com.dacrazyraccoon.rechiseledorders.client;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.dacrazyraccoon.rechiseledorders.ChiselEncoding;
+import com.dacrazyraccoon.rechiseledorders.ItemKey;
+import com.dacrazyraccoon.rechiseledorders.core.JobLedger;
+import com.dacrazyraccoon.rechiseledorders.core.OrderPlanner;
+import com.simibubi.create.content.logistics.BigItemStack;
+import com.simibubi.create.content.logistics.stockTicker.CraftableBigItemStack;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
+import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts.CraftingEntry;
+
+/** Client side of a chisel order: adds the chisel jobs to the order the Stock Keeper is about to send. */
+public final class ChiselOrderClient {
+
+    /** Last order the Stock Keeper sent with chisel jobs (read by the automated client test). */
+    @Nullable public static volatile PackageOrderWithCrafts lastChiselOrder;
+
+    private ChiselOrderClient() {
+    }
+
+    public static PackageOrderWithCrafts withChiselJobs(PackageOrderWithCrafts order, List<CraftableBigItemStack> recipesToOrder) {
+        if (order == null || recipesToOrder == null || recipesToOrder.isEmpty())
+            return order;
+
+        List<OrderPlanner.Want<ItemKey>> wanted = new ArrayList<>();
+        for (CraftableBigItemStack cbis : recipesToOrder) {
+            if (cbis.recipe instanceof ChiselOrderRecipe recipe && cbis.count > 0) {
+                List<ItemKey> inputs = new ArrayList<>();
+                for (net.minecraft.world.item.Item input : recipe.inputs())
+                    inputs.add(ItemKey.of(new net.minecraft.world.item.ItemStack(input)));
+                wanted.add(new OrderPlanner.Want<>(inputs, ItemKey.of(new net.minecraft.world.item.ItemStack(recipe.target())), cbis.count));
+            }
+        }
+        if (wanted.isEmpty())
+            return order;
+
+        Map<ItemKey, Integer> ordered = new LinkedHashMap<>();
+        for (BigItemStack stack : order.stacks())
+            if (!stack.stack.isEmpty() && stack.count > 0)
+                ordered.merge(ItemKey.of(stack.stack), stack.count, Integer::sum);
+
+        List<JobLedger.JobSpec<ItemKey>> jobs = OrderPlanner.allocate(ordered, wanted);
+        if (jobs.isEmpty())
+            return order;
+
+        List<CraftingEntry> crafts = new ArrayList<>(order.orderedCrafts());
+        for (JobLedger.JobSpec<ItemKey> job : jobs)
+            crafts.add(ChiselEncoding.encode(job.input().prototype(), job.target().prototype(), job.count()));
+        PackageOrderWithCrafts result = new PackageOrderWithCrafts(order.orderedStacks(), crafts);
+        lastChiselOrder = result;
+        return result;
+    }
+}

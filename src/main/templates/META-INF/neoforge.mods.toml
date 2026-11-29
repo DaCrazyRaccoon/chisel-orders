@@ -1,0 +1,64 @@
+# Rechiseled: Create Orders - lets Create's Stock Keeper order exact chiseled variants from a Mechanical Chisel.
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+authors="${mod_authors}"
+# Server and client: the server runs the chisel jobs, the client adds the JEI/EMI "+" for the Stock Keeper.
+# Players without the mod can still join a server that has it (they just cannot place chisel orders).
+displayTest="IGNORE_ALL_VERSION"
+description='''
+Addon for Rechiseled: Create. Order chiseled blocks from your Create logistics network the same way
+you order crafting recipes: press "+" on a Mechanical Chiseling recipe in JEI/EMI while a Stock Keeper
+is open, send the order to the chisel's address, and the Mechanical Chisel makes exactly the
+variants and amounts you asked for. Several variants from the same source block work in one order.
+'''
+
+[[mixins]]
+config="${mod_id}.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neo_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="create"
+    type="required"
+    versionRange="${create_version_range}"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="rechiseled"
+    type="required"
+    versionRange="${rechiseled_version_range}"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="rechiseledcreate"
+    type="required"
+    versionRange="${rechiseledcreate_version_range}"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="jei"
+    type="optional"
+    versionRange="[19,)"
+    ordering="NONE"
+    side="CLIENT"

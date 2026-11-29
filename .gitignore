@@ -1,0 +1,18 @@
+# build output and local runs
+.gradle/
+build/
+out/
+run/
+run-test/
+run-server/
+/*.jar
+libs/
+
+# upstream source clones used only as reference while developing
+_ref/
+
+# editor / tool files
+.claude/
+.idea/
+*.iml
+.vscode/
