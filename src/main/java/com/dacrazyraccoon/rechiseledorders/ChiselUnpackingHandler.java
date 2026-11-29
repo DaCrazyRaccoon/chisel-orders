@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * How a Packager unpacks into a Mechanical Chisel. Packages that belong to a Stock Keeper order (they have
+ * How a Packager unpacks into a Mechanical Chisel or Mechanical Saw. Packages that belong to a Stock Keeper order (they have
  * order data) go into the chisel's order buffer, where the order's chisel jobs claim them. Everything else is
  * inserted the default way, so plain packages behave exactly as before.
  */
@@ -32,7 +32,12 @@ public enum ChiselUnpackingHandler implements UnpackingHandler {
             return DEFAULT.unpack(level, pos, state, side, items, orderContext, simulate);
 
         ChiselOrderState orders = holder.rechiseledorders$orders();
-        if (!orders.isFreeFor(PackageItem.getOrderId(box), ((com.supermartijn642.rechiseled.create.mechanical_chisel.MechanicalChiselBlockEntity) be).inventory)
+        int orderId = PackageItem.getOrderId(box);
+        // the saw only takes over boxes that carry jobs for it (or more boxes of such an order)
+        if (holder.rechiseledorders$onlyJobPackages() && !orders.hasValidJobs(level, orderContext)
+                && !orders.ledger().ordersWithJobs().contains(orderId))
+            return DEFAULT.unpack(level, pos, state, side, items, orderContext, simulate);
+        if (!orders.isFreeFor(orderId, holder.rechiseledorders$inventory())
                 || !orders.canAccept(items))
             return false; // busy with another order: the packager keeps the box and tries again later
         if (simulate)

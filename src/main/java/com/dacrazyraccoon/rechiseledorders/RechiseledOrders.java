@@ -22,6 +22,8 @@ public final class RechiseledOrders {
     public static final Logger LOGGER = LogUtils.getLogger();
     public static final ResourceLocation MECHANICAL_CHISEL = ResourceLocation.fromNamespaceAndPath("rechiseledcreate", "mechanical_chisel");
 
+    public static final ResourceLocation MECHANICAL_SAW = ResourceLocation.fromNamespaceAndPath("create", "mechanical_saw");
+
     public RechiseledOrders(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.COMMON, OrdersConfig.SPEC);
         modBus.addListener(FMLCommonSetupEvent.class, event -> event.enqueueWork(RechiseledOrders::registerUnpacking));
@@ -35,6 +37,17 @@ public final class RechiseledOrders {
         }
         UnpackingHandler.REGISTRY.register(chisel, ChiselUnpackingHandler.INSTANCE);
         LOGGER.info("Chisel orders enabled for {}", MECHANICAL_CHISEL);
+        registerSaw();
+    }
+
+    private static void registerSaw() {
+        Block saw = BuiltInRegistries.BLOCK.get(MECHANICAL_SAW);
+        if (saw == Blocks.AIR) {
+            LOGGER.error("Mechanical Saw ({}) not found; saw orders are disabled", MECHANICAL_SAW);
+            return;
+        }
+        UnpackingHandler.REGISTRY.register(saw, ChiselUnpackingHandler.INSTANCE);
+        LOGGER.info("Saw orders enabled for {}", MECHANICAL_SAW);
     }
 
     public static ResourceLocation id(String path) {

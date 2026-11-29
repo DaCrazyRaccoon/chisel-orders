@@ -40,6 +40,11 @@ public abstract class MechanicalChiselBlockEntityMixin implements ChiselOrderHol
         return rechiseledorders$state;
     }
 
+    @Override
+    public ProcessingInventory rechiseledorders$inventory() {
+        return inventory;
+    }
+
     @Unique
     private MechanicalChiselBlockEntity rechiseledorders$self() {
         return (MechanicalChiselBlockEntity) (Object) this;
@@ -49,13 +54,14 @@ public abstract class MechanicalChiselBlockEntityMixin implements ChiselOrderHol
     @Inject(method = "<init>", at = @At("RETURN"))
     private void rechiseledorders$packageInventory(net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state, CallbackInfo ci) {
         boolean slotLimit = inventory.getSlotLimit(0) == 1;
-        inventory = new com.dacrazyraccoon.rechiseledorders.PackageOpeningInventory(rechiseledorders$self(), slotLimit);
+        MechanicalChiselBlockEntity self = rechiseledorders$self();
+        inventory = new com.dacrazyraccoon.rechiseledorders.PackageOpeningInventory(self, self::start, slotLimit);
         inventory.remainingTime = -1;
     }
 
     @Inject(method = "tick", at = @At("HEAD"))
     private void rechiseledorders$feedJobs(CallbackInfo ci) {
-        rechiseledorders$state.tick(rechiseledorders$self(), canProcess());
+        rechiseledorders$state.tick(rechiseledorders$self(), inventory, canProcess());
     }
 
     @Inject(method = "getRecipes", at = @At("HEAD"), cancellable = true)

@@ -113,6 +113,41 @@ public final class ChiselOrdersJEIPlugin implements IModPlugin {
         registration.addRecipeTransferHandler(new RechiseledGroupTransfer(registration.getTransferHelper()
                 .createUserErrorWithTooltip(Component.translatable("rechiseledorders.jei.use_mechanical_chiseling"))),
                 ChiselingJEIPlugin.CHISELING_RECIPE_TYPE);
+        // Same for Create's "Block Cutting" page (every stonecutting result of one input as a single recipe)
+        registration.addRecipeTransferHandler(new BlockCuttingTransfer(registration.getTransferHelper()
+                .createUserErrorWithTooltip(Component.translatable("rechiseledorders.jei.use_stonecutting"))),
+                BlockCuttingTransfer.TYPE);
+    }
+
+    /** "+" on Create's Block Cutting page in the Stock Keeper: a readable error pointing to the Stonecutting page. */
+    public record BlockCuttingTransfer(IRecipeTransferError error)
+            implements IRecipeTransferHandler<StockKeeperRequestMenu, RecipeHolder<net.minecraft.world.item.crafting.StonecutterRecipe>> {
+
+        public static final RecipeType<RecipeHolder<net.minecraft.world.item.crafting.StonecutterRecipe>> TYPE =
+                RecipeType.createRecipeHolderType(ResourceLocation.fromNamespaceAndPath("create", "block_cutting"));
+
+        @Override
+        public Class<? extends StockKeeperRequestMenu> getContainerClass() {
+            return StockKeeperRequestMenu.class;
+        }
+
+        @Override
+        public Optional<MenuType<StockKeeperRequestMenu>> getMenuType() {
+            return Optional.empty();
+        }
+
+        @Override
+        public RecipeType<RecipeHolder<net.minecraft.world.item.crafting.StonecutterRecipe>> getRecipeType() {
+            return TYPE;
+        }
+
+        @Override
+        @SuppressWarnings("removal")
+        public @Nullable IRecipeTransferError transferRecipe(StockKeeperRequestMenu container,
+                                                             RecipeHolder<net.minecraft.world.item.crafting.StonecutterRecipe> recipe,
+                                                             IRecipeSlotsView recipeSlots, Player player, boolean maxTransfer, boolean doTransfer) {
+            return error;
+        }
     }
 
     /** "+" on Rechiseled's group page in the Stock Keeper: always a readable error pointing to our page. */

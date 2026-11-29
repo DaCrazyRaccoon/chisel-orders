@@ -8,8 +8,7 @@ import org.jetbrains.annotations.Nullable;
 import com.dacrazyraccoon.rechiseledorders.core.JobLedger;
 import com.simibubi.create.content.logistics.stockTicker.PackageOrderWithCrafts;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
-import com.supermartijn642.rechiseled.api.chiseling.ChiselingRecipeManager;
-import com.supermartijn642.rechiseled.create.mechanical_chisel.MechanicalChiselBlockEntity;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -21,8 +20,47 @@ import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-/** Order state attached (by mixin) to every Mechanical Chisel block entity. Server side only. */
+/**
+ * Order state attached (by mixin) to every Mechanical Chisel and Mechanical Saw block entity. Server side only.
+ * The machine decides which jobs are valid (Rechiseled rules for the chisel, saw recipes for the saw).
+ */
 public final class ChiselOrderState {
+
+    /** "Can this machine turn {@code input} into {@code target}?" */
+    @FunctionalInterface
+    public interface JobValidator {
+        boolean isValid(Level level, net.minecraft.world.item.Item input, net.minecraft.world.item.Item target);
+    }
+
+    /** Chisel rules (Rechiseled chiseling recipes). */
+    public static final JobValidator CHISEL = (level, input, target) ->
+            ChiselRules.isValidTarget(com.supermartijn642.rechiseled.api.chiseling.ChiselingRecipeManager.get(level), input, target);
+
+    private final JobValidator validator;
+
+    public ChiselOrderState() {
+        this(CHISEL);
+    }
+
+    public ChiselOrderState(JobValidator validator) {
+        this.validator = validator;
+    }
+
+    /** True when the order context asks for at least one job this machine can do. */
+    public boolean hasValidJobs(Level level, @Nullable PackageOrderWithCrafts context) {
+        if (context == null || level == null)
+            return false;
+        for (JobLedger.JobSpec<ItemKey> spec : ChiselEncoding.decodeAll(context))
+            if (!spec.input().equals(spec.target())
+                    && validator.isValid(level, spec.input().prototype().getItem(), spec.target().prototype().getItem()))
+                return true;
+        return false;
+    }
+
+    @Nullable
+    public ItemKey currentInput() {
+        return currentInput;
+    }
 
     private final JobLedger<ItemKey> ledger = new JobLedger<>();
     /** The job item currently inside the chisel, and what it must become. */
@@ -73,17 +111,15 @@ public final class ChiselOrderState {
     public void receive(Level level, int orderId, @Nullable PackageOrderWithCrafts context, List<ItemStack> items) {
         long now = level.getGameTime();
         if (context != null && !ledger.knowsOrder(orderId)) {
-            ChiselingRecipeManager manager = ChiselingRecipeManager.get(level);
             List<JobLedger.JobSpec<ItemKey>> valid = new ArrayList<>();
             List<JobLedger.JobSpec<ItemKey>> asked = ChiselEncoding.decodeAll(context);
             for (JobLedger.JobSpec<ItemKey> spec : asked) {
                 if (spec.input().equals(spec.target()))
                     continue; // "pass unchanged" sentinel (Repackager leftovers)
-                if (ChiselRules.isValidTarget(manager, spec.input().prototype().getItem(),
-                        spec.target().prototype().getItem()))
+                if (validator.isValid(level, spec.input().prototype().getItem(), spec.target().prototype().getItem()))
                     valid.add(spec);
                 else
-                    RechiseledOrders.LOGGER.warn("Ignoring chisel job {} -> {}: not a valid chiseling for this chisel",
+                    RechiseledOrders.LOGGER.debug("Ignoring job {} -> {}: this machine has no such recipe",
                             spec.input(), spec.target());
             }
             java.util.Map<ItemKey, Integer> ordered = new java.util.HashMap<>();
@@ -113,15 +149,14 @@ public final class ChiselOrderState {
 
     // ------------------------------------------------------------------ working
 
-    /** Called at the start of every server tick of the chisel. Puts the next job item into the chisel. */
-    public void tick(MechanicalChiselBlockEntity be, boolean canProcess) {
+    /** Called at the start of every server tick of the machine. Puts the next job item into it. */
+    public void tick(KineticBlockEntity be, ProcessingInventory inv, boolean canProcess) {
         Level level = be.getLevel();
         if (level == null || level.isClientSide || ledger.isEmpty())
             return;
         long now = level.getGameTime();
         if (now % 200 == 0)
             ledger.cleanup(now);
-        ProcessingInventory inv = be.inventory;
         // Only "empty" matters: after handing its output to a belt/depot the chisel keeps remainingTime at 0
         // (not -1) until the next insert restarts it, exactly like a belt feeding it would.
         if (!canProcess || be.getSpeed() == 0 || !inv.isEmpty())

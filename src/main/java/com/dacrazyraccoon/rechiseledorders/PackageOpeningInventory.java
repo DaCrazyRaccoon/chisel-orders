@@ -1,38 +1,54 @@
 package com.dacrazyraccoon.rechiseledorders;
 
 import java.util.List;
+import java.util.function.Consumer;
 
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
 import com.simibubi.create.foundation.item.ItemHelper;
-import com.supermartijn642.rechiseled.create.mechanical_chisel.MechanicalChiselBlockEntity;
 
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
- * The Mechanical Chisel's own inventory, plus: a Create package put into it (from a belt, funnel, chute, a
- * Repackager line or dropped on top) is opened like a Mechanical Crafter would. Its contents go to the
- * chisel's order buffer under the package's order, and the chisel then works through them one block at a
- * time. Everything that is not a package behaves exactly like before.
+ * The machine's own inventory (Mechanical Chisel or Mechanical Saw), plus: a Create package put into it (from a
+ * belt, funnel, chute, a Repackager line or dropped on top) is opened like a Mechanical Crafter would. Its
+ * contents go to the machine's order buffer under the package's order, and the machine then works through them
+ * one item at a time. Everything that is not a package behaves exactly like before.
+ *
+ * <p>The saw only takes packages that carry jobs for it; other packages go to the saw's own handling (it opens
+ * them and passes the contents through), as in plain Create.
  */
 public class PackageOpeningInventory extends ProcessingInventory {
 
-    private final MechanicalChiselBlockEntity chisel;
+    private final KineticBlockEntity machine;
 
-    public PackageOpeningInventory(MechanicalChiselBlockEntity chisel, boolean slotLimit) {
-        super(chisel::start);
-        this.chisel = chisel;
+    public PackageOpeningInventory(KineticBlockEntity machine, Consumer<ItemStack> start, boolean slotLimit) {
+        super(start);
+        this.machine = machine;
         withSlotLimit(slotLimit);
+    }
+
+    private boolean takesOver(ChiselOrderHolder holder, Level level, ItemStack box) {
+        if (!holder.rechiseledorders$onlyJobPackages())
+            return true;
+        if (!PackageItem.hasOrderData(box))
+            return false;
+        ChiselOrderState orders = holder.rechiseledorders$orders();
+        return orders.hasValidJobs(level, PackageItem.getOrderContext(box))
+                || orders.ledger().ordersWithJobs().contains(PackageItem.getOrderId(box));
     }
 
     @Override
     public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
         if (slot != 0 || !PackageItem.isPackage(stack))
             return super.insertItem(slot, stack, simulate);
-        Level level = chisel.getLevel();
-        if (level == null || level.isClientSide || !(chisel instanceof ChiselOrderHolder holder))
-            return stack;
+        Level level = machine.getLevel();
+        if (level == null || level.isClientSide || !(machine instanceof ChiselOrderHolder holder))
+            return super.insertItem(slot, stack, simulate);
+        if (!takesOver(holder, level, stack))
+            return super.insertItem(slot, stack, simulate);
         List<ItemStack> contents = ItemHelper.getNonEmptyStacks(PackageItem.getContents(stack));
         ChiselOrderState orders = holder.rechiseledorders$orders();
         int orderId = PackageItem.hasOrderData(stack) ? PackageItem.getOrderId(stack) : ChiselOrderState.NO_ORDER;
@@ -43,7 +59,7 @@ public class PackageOpeningInventory extends ProcessingInventory {
                 orders.receive(level, PackageItem.getOrderId(stack), PackageItem.getOrderContext(stack), contents);
             else
                 orders.receivePlain(level, contents);
-            chisel.setChanged();
+            machine.setChanged();
         }
         return stack.copyWithCount(stack.getCount() - 1); // one package at a time; the box itself is used up
     }

@@ -1,4 +1,5 @@
 {
   "rechiseledorders.jei.mechanical_chiseling": "Mechanical Chiseling",
-  "rechiseledorders.jei.use_mechanical_chiseling": "This page shows every variant at once. Use the Mechanical Chiseling tab to order one variant."
+  "rechiseledorders.jei.use_mechanical_chiseling": "This page shows every variant at once. Use the Mechanical Chiseling tab to order one variant.",
+  "rechiseledorders.jei.use_stonecutting": "This page shows every cut at once. Use the Stonecutting or Sawing tab to order one item."
 }

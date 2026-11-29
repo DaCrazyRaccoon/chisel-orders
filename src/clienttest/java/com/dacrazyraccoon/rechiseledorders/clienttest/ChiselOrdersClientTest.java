@@ -142,6 +142,8 @@ public final class ChiselOrdersClientTest {
         int nonPlainOutputs;
         /** A storage packager whose boxes are carried to this lane's packager (like a frogport). */
         BlockPos feeder;
+        /** Mechanical Saw lane (R..W) instead of a Mechanical Chisel lane. */
+        boolean saw;
         int refusals;
         volatile boolean finished;
 
@@ -181,6 +183,12 @@ public final class ChiselOrdersClientTest {
     private Item woolA;
     private Item woolB;
     private Item woolScaled;
+    private Item zinc;
+    private Item step;
+    private Item panel;
+    private Item alloy;
+    private Item shaft;
+    private Lane sawE2e;
 
     // stock keeper end-to-end setup
     private BlockPos storageChest;
@@ -388,7 +396,7 @@ public final class ChiselOrdersClientTest {
             if (out != null) {
                 ItemStack box = out.extractItem(0, 1, false);
                 if (!box.isEmpty())
-                    e2e.pending.add(box);
+                    ("saw".equals(PackageItem.getAddress(box)) && sawE2e != null ? sawE2e : e2e).pending.add(box);
             }
         }
     }
@@ -410,6 +418,11 @@ public final class ChiselOrdersClientTest {
         woolA = item("chipped", "barky_black_wool");
         woolB = item("chipped", "knitted_black_wool");
         woolScaled = item("chipped", "scaled_black_wool");
+        zinc = item("create", "zinc_ingot");
+        step = item("create", "copycat_step");
+        panel = item("create", "copycat_panel");
+        alloy = item("create", "andesite_alloy");
+        shaft = item("create", "shaft");
 
         step(0, () -> {
             check("chipped wool variants are installed", woolA != Items.AIR && woolB != Items.AIR, woolA + ", " + woolB);
@@ -418,6 +431,10 @@ public final class ChiselOrdersClientTest {
                     ChiselRules.isValidTarget(manager, wool, woolA), "");
             check("black wool -> diamond block is NOT a valid chisel job",
                     !ChiselRules.isValidTarget(manager, wool, Items.DIAMOND_BLOCK), "");
+            boolean sawRules = onServer(() -> com.dacrazyraccoon.rechiseledorders.SawRules.isValid(level(), zinc, step)
+                    && com.dacrazyraccoon.rechiseledorders.SawRules.isValid(level(), alloy, shaft)
+                    && !com.dacrazyraccoon.rechiseledorders.SawRules.isValid(level(), wool, woolA));
+            check("saw jobs: zinc -> copycat step (stonecutting) and alloy -> shaft (sawing) valid, wool -> barky not", sawRules, "");
             buildLanes();
             placeCamera();
         });
@@ -462,15 +479,28 @@ public final class ChiselOrdersClientTest {
                 {"O", "Two orders", "one at a time"},
                 {"P", "Forged target", "comes out plain"},
                 {"Q", "Factory Gauge", "barky from wool"},
+                {"R", "Saw order", "steps + panels"},
+                {"S", "Saw order", "alloy -> shafts"},
+                {"T", "Chisel jobs", "saw unchanged"},
+                {"U", "Plain box", "into saw"},
+                {"V", "Saw gauge", "steps from zinc"},
+                {"W", "Stock Keeper", "saw JEI + EMI"},
         };
+        java.util.Set<String> sawLanes = java.util.Set.of("R", "S", "T", "U", "V", "W");
+        int chiselCount = (int) java.util.Arrays.stream(names).filter(n -> !sawLanes.contains(n[0])).count();
+        int sawCount = names.length - chiselCount;
         onServer(() -> {
             ServerLevel level = level();
             for (int i = 0; i < names.length; i++) {
-                BlockPos chisel = origin.offset((i - names.length / 2) * 4, 0, 0);
+                boolean isSaw = sawLanes.contains(names[i][0]);
+                // saw lanes are a second row behind the chisels
+                BlockPos chisel = isSaw ? origin.offset((i - chiselCount - sawCount / 2) * 4, 0, 16)
+                        : origin.offset((i - chiselCount / 2) * 4, 0, 0);
                 Lane lane = new Lane(names[i][0], chisel);
+                lane.saw = isSaw;
                 level.setBlock(chisel.below(), Blocks.SMOOTH_STONE.defaultBlockState(), 3);
                 level.setBlock(chisel.west().below(), Blocks.SMOOTH_STONE.defaultBlockState(), 3);
-                BlockState chiselState = block("rechiseledcreate", "mechanical_chisel").defaultBlockState()
+                BlockState chiselState = block(isSaw ? "create" : "rechiseledcreate", isSaw ? "mechanical_saw" : "mechanical_chisel").defaultBlockState()
                         .setValue(DirectionalKineticBlock.FACING, Direction.UP)
                         .setValue(DirectionalAxisKineticBlock.AXIS_ALONG_FIRST_COORDINATE, true);
                 level.setBlock(chisel, chiselState, 3);
@@ -505,22 +535,23 @@ public final class ChiselOrdersClientTest {
             }
         });
         e2e = lane("K");
-        buildGaugeSetup();
+        sawE2e = lane("W");
+        buildGaugeSetup(lane("Q"), wool, 4, woolA, 4, 16);
+        buildGaugeSetup(lane("V"), zinc, 1, step, 4, 8);
     }
 
     /**
      * Q: a real Factory Gauge for barky black wool, fed by a black wool gauge, on its own little network
      * (chest with black wool + packager + Stock Link). The gauge's own request must make exactly barky wool.
      */
-    private void buildGaugeSetup() {
-        Lane q = lane("Q");
+    private void buildGaugeSetup(Lane q, Item inItem, int inAmount, Item outItem, int outAmount, int stocked) {
         onServer(() -> {
             ServerLevel level = level();
             BlockPos base = q.chisel.offset(0, 0, 6);
             BlockPos chest = base.south();
             level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3);
             if (level.getBlockEntity(chest) instanceof ChestBlockEntity c)
-                c.setItem(0, new ItemStack(wool, 16));
+                c.setItem(0, new ItemStack(inItem, stocked));
             level.setBlock(base, withProperty(block("create", "packager").defaultBlockState(), "facing", "north"), 3);
             level.setBlock(base.above(), withProperty(block("create", "stock_link").defaultBlockState(), "face", "floor"), 3);
             q.feeder = base;
@@ -542,20 +573,20 @@ public final class ChiselOrdersClientTest {
             for (var pp : List.of(inPanel, outPanel)) {
                 var be = (com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlockEntity) level.getBlockEntity(pp.pos());
                 be.addPanel(pp.slot(), network);
-                be.panels.get(pp.slot()).setFilter(new ItemStack(pp == inPanel ? wool : woolA));
+                be.panels.get(pp.slot()).setFilter(new ItemStack(pp == inPanel ? inItem : outItem));
                 be.notifyUpdate();
             }
             var out = com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBehaviour.at(level, outPanel);
             out.addConnection(inPanel);
-            out.targetedBy.get(inPanel).amount = 4;
-            out.recipeOutput = 4;
+            out.targetedBy.get(inPanel).amount = inAmount;
+            out.recipeOutput = outAmount;
             out.recipeAddress = "chisel";
-            out.count = 4;
+            out.count = outAmount;
             out.upTo = true;
             out.blockEntity.notifyUpdate();
             return null;
         });
-        expect(q, Map.of(woolA, 4));
+        expect(q, Map.of(outItem, outAmount));
     }
 
     private void placeCamera() {
@@ -683,6 +714,27 @@ public final class ChiselOrdersClientTest {
             // N: a plain package (no order) put into the chisel is opened and chiseled normally
             Lane n = lane("N");
             n.intoChisel.add(PackageItem.containing(List.of(new ItemStack(wool, 2))));
+
+            // R: saw order, two stonecutting results from the same source (zinc -> copycat steps + panels)
+            Lane r = lane("R");
+            r.pending.add(orderBox(2001, context(zinc, 3, step, 2, panel, 1), zinc, 3));
+            expect(r, Map.of(step, 8, panel, 4));
+
+            // S: saw order for a Create sawing recipe (andesite alloy -> 6 shafts)
+            Lane s = lane("S");
+            s.pending.add(orderBox(2002, context(alloy, 1, shaft, 1), alloy, 1));
+            expect(s, Map.of(shaft, 6));
+
+            // T: an order with chisel jobs that lands on a saw: the saw does not take it over (Create as usual)
+            Lane t = lane("T");
+            t.pending.add(orderBox(2003, context(wool, 1, woolA, 1), wool, 1));
+            expect(t, Map.of(wool, 1));
+
+            // U: a plain package put into the saw: Create's own behaviour (the saw opens it, zinc passes)
+            Lane u = lane("U");
+            u.intoChisel.add(PackageItem.containing(List.of(new ItemStack(zinc, 2))));
+            expect(u, Map.of(zinc, 2));
+            expect(lane("W"), Map.of(step, 8, panel, 4)); // filled by the Stock Keeper saw order
             return null;
         });
     }
@@ -739,24 +791,25 @@ public final class ChiselOrdersClientTest {
 
     private boolean chiselIdle(Lane lane) {
         BlockEntity be = level().getBlockEntity(lane.chisel);
-        return be instanceof com.supermartijn642.rechiseled.create.mechanical_chisel.MechanicalChiselBlockEntity c
-                && c.inventory.isEmpty() && lane.pending.isEmpty() && lane.intoChisel.isEmpty();
+        return be instanceof ChiselOrderHolder c
+                && c.rechiseledorders$inventory().isEmpty() && lane.pending.isEmpty() && lane.intoChisel.isEmpty();
     }
 
     private void checkLanes() {
         onServer(() -> {
             for (Lane lane : lanes) {
                 BlockEntity be = level().getBlockEntity(lane.chisel);
-                if (be instanceof com.supermartijn642.rechiseled.create.mechanical_chisel.MechanicalChiselBlockEntity c)
-                    report.add("INFO " + lane.name + ": speed=" + c.getSpeed() + " chisel slot0=" + c.inventory.getStackInSlot(0) + " slot1="
-                            + c.inventory.getStackInSlot(1) + " remaining=" + c.inventory.remainingTime + " pending boxes="
+                if (be instanceof ChiselOrderHolder c && be instanceof com.simibubi.create.content.kinetics.base.KineticBlockEntity kbe)
+                    report.add("INFO " + lane.name + ": speed=" + kbe.getSpeed() + " slot0=" + c.rechiseledorders$inventory().getStackInSlot(0) + " slot1="
+                            + c.rechiseledorders$inventory().getStackInSlot(1) + " remaining=" + c.rechiseledorders$inventory().remainingTime + " pending boxes="
                             + lane.pending.size() + " out=" + names(lane.tally) + " " + ledgerInfo(lane));
             }
             for (Lane lane : lanes) {
                 Map<Item, Integer> want = expected.get(lane.name);
                 if (want != null) {
-                    check(lane.name + ": chisel made exactly " + names(want), lane.tally.equals(want), names(lane.tally));
-                    check(lane.name + ": nothing left waiting in the chisel", ledger(lane).isEmpty(), ledgerInfo(lane));
+                    String machine = lane.saw ? "saw" : "chisel";
+                    check(lane.name + ": " + machine + " made exactly " + names(want), lane.tally.equals(want), names(lane.tally));
+                    check(lane.name + ": nothing left waiting in the " + machine, ledger(lane).isEmpty(), ledgerInfo(lane));
                 }
             }
             Lane plain = lane("E");
@@ -787,6 +840,12 @@ public final class ChiselOrdersClientTest {
             Lane n = lane("N");
             check("N: plain package put into the chisel was opened and chiseled normally (2 variants, no wool)",
                     n.total() == 2 && !n.tally.containsKey(wool), names(n.tally));
+            expected.put("W", Map.of(step, 8, panel, 4));
+            Lane tl = lane("T");
+            check("T: the saw did not take over an order without saw jobs", ledger(tl).knownOrders().isEmpty(), ledgerInfo(tl));
+            Lane w = lane("W");
+            check("W: Stock Keeper saw order made exactly 8 copycat steps + 4 copycat panels",
+                    w.tally.equals(Map.of(step, 8, panel, 4)), names(w.tally));
             Lane h = lane("H");
             check("H: breaking the chisel dropped the 4 waiting wool", h.tally.getOrDefault(wool, 0) == 4, names(h.tally));
             Lane k = lane("K");
@@ -803,6 +862,11 @@ public final class ChiselOrdersClientTest {
                         scaledLeft += chest.getItem(s).getCount();
                 check("K: exactly 5 black wool left the storage (64 -> 59)", left == 59, "left=" + left);
                 check("K: the 2 scaled black wool left the storage", scaledLeft == 0, "left=" + scaledLeft);
+                int zincLeft = 0;
+                for (int s = 0; s < chest.getContainerSize(); s++)
+                    if (chest.getItem(s).is(zinc))
+                        zincLeft += chest.getItem(s).getCount();
+                check("W: exactly 3 zinc left the storage (16 -> 13)", zincLeft == 13, "left=" + zincLeft);
             }
             return null;
         });
@@ -825,6 +889,8 @@ public final class ChiselOrdersClientTest {
                     chest.setItem(0, new ItemStack(wool, 64));
                 if (level.getBlockEntity(storageChest) instanceof ChestBlockEntity chest)
                     chest.setItem(1, new ItemStack(woolScaled, 2));
+                if (level.getBlockEntity(storageChest) instanceof ChestBlockEntity chest)
+                    chest.setItem(2, new ItemStack(zinc, 16));
                 // packager takes items from the side opposite its facing: facing north -> chest to the south
                 level.setBlock(storagePackager, withProperty(block("create", "packager").defaultBlockState(), "facing", "north"), 3);
                 level.setBlock(stockLink, withProperty(block("create", "stock_link").defaultBlockState(), "face", "floor"), 3);
@@ -931,6 +997,7 @@ public final class ChiselOrdersClientTest {
             check("sent order carries all chisel jobs (barky x3, knitted x2, scaled -> black wool x2)", ok, String.valueOf(jobs.stream()
                     .map(j -> j.target() + "x" + j.count()).toList()));
         });
+        buildSawStockKeeperPlan();
         step(20, () -> {
             if (mc().screen != null)
                 mc().screen.onClose();
@@ -941,6 +1008,102 @@ public final class ChiselOrdersClientTest {
             mc().setScreen(null);
             placeCamera();
         });
+    }
+
+    /**
+     * W: the saw from the Stock Keeper. JEI "+" on the vanilla Stonecutting page (Create's own handler) for copycat
+     * steps, and EMI "+" on EMI's own Stonecutting page for copycat panels, then sent to the "saw" address.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes", "removal"})
+    private void buildSawStockKeeperPlan() {
+        step(5, () -> {
+            check("Stock Keeper still open after the chisel order", keeper() != null, String.valueOf(mc().screen));
+            if (keeper() == null)
+                return;
+            RecipeHolder<?> stepRecipe = sawRecipe("copycat_step_from_ingots_zinc_stonecutting");
+            check("vanilla Stonecutting has zinc -> copycat step", stepRecipe != null, "");
+            if (stepRecipe == null)
+                return;
+            IJeiRuntime rt = TestJeiPlugin.runtime;
+            IRecipeCategory category = rt.getRecipeManager().getRecipeCategory(mezz.jei.api.constants.RecipeTypes.STONECUTTING);
+            Optional<IRecipeTransferHandler> handler =
+                    (Optional) rt.getRecipeTransferManager().getRecipeTransferHandler(keeper().getMenu(), category);
+            check("JEI Stonecutting page has a Stock Keeper '+' (Create's own handler)", handler.isPresent(),
+                    handler.map(h -> h.getClass().getName()).orElse("none"));
+            if (handler.isEmpty())
+                return;
+            IRecipeLayoutDrawable layout = (IRecipeLayoutDrawable) rt.getRecipeManager()
+                    .createRecipeLayoutDrawable(category, stepRecipe, rt.getJeiHelpers().getFocusFactory().getEmptyFocusGroup()).orElseThrow();
+            IRecipeTransferError err = handler.get().transferRecipe(keeper().getMenu(), stepRecipe, layout.getRecipeSlotsView(), mc().player, false, false);
+            check("JEI Stonecutting '+' is enabled (zinc in stock)", err == null, err == null ? "" : String.valueOf(err.getType()));
+            handler.get().transferRecipe(keeper().getMenu(), stepRecipe, layout.getRecipeSlotsView(), mc().player, false, true);
+            CraftableBigItemStack c = sawCraftable(step);
+            check("JEI Stonecutting '+' added 4 copycat steps (1 zinc)", c != null && c.count == 4, String.valueOf(c == null ? null : c.count));
+            if (c != null)
+                keeper().requestCraftable(c, 4);
+            RecipeHolder<?> panelRecipe = sawRecipe("copycat_panel_from_ingots_zinc_stonecutting");
+            EmiRecipe emi = null;
+            for (EmiRecipe r : EmiApi.getRecipeManager().getRecipes())
+                if (panelRecipe != null && r.getBackingRecipe() == panelRecipe
+                        && r.getCategory() == dev.emi.emi.api.recipe.VanillaEmiRecipeCategories.STONECUTTING)
+                    emi = r;
+            // Create's "Block Cutting" page (all cuts of zinc as one recipe) must explain its "+" instead
+            IRecipeCategory cutting = rt.getRecipeManager().getRecipeCategory(ChiselOrdersJEIPlugin.BlockCuttingTransfer.TYPE);
+            Optional<IRecipeTransferHandler> cuttingHandler =
+                    (Optional) rt.getRecipeTransferManager().getRecipeTransferHandler(keeper().getMenu(), cutting);
+            check("Create's Block Cutting page uses this addon's '+' message handler",
+                    cuttingHandler.isPresent() && cuttingHandler.get() instanceof ChiselOrdersJEIPlugin.BlockCuttingTransfer,
+                    cuttingHandler.map(h -> h.getClass().getName()).orElse("none"));
+            check("EMI shows zinc -> copycat panel on its own Stonecutting page", emi != null, "");
+            check("EMI Stonecutting page has a '+' in the Stock Keeper",
+                    emi != null && EmiRecipeFiller.getFirstValidHandler(emi, keeper()) != null, "");
+            if (emi != null)
+                EmiApi.displayRecipe(emi);
+        });
+        step(10, () -> shot("03c_emi_stonecutting_over_stock_keeper"));
+        step(1, () -> {
+            int[] plus = emiPlusButton();
+            check("EMI Stonecutting page opened from the Stock Keeper shows the '+' button", plus != null, String.valueOf(mc().screen));
+            if (plus != null) {
+                mc().screen.mouseClicked(plus[0], plus[1], 0);
+                mc().screen.mouseReleased(plus[0], plus[1], 0);
+            }
+        });
+        waitFor("back in the Stock Keeper after the EMI Stonecutting '+'", () -> keeper() != null, 100);
+        step(5, () -> {
+            CraftableBigItemStack p = sawCraftable(panel);
+            check("EMI Stonecutting '+' added 4 copycat panels", p != null && p.count == 4, String.valueOf(p == null ? null : p.count));
+            BigItemStack z = keeper().itemsToOrder.stream().filter(s -> s.stack.is(zinc)).findFirst().orElse(null);
+            check("Stock Keeper will pull 3 zinc (2 for steps + 1 for panels)", z != null && z.count == 3,
+                    String.valueOf(z == null ? null : z.count));
+            keeper().addressBox.setValue("saw");
+        });
+        step(5, () -> shot("03d_stock_keeper_saw_order"));
+        step(2, () -> {
+            ChiselOrderClient.lastChiselOrder = null;
+            invoke(keeper(), "sendIt");
+            PackageOrderWithCrafts sent = ChiselOrderClient.lastChiselOrder;
+            List<JobLedger.JobSpec<ItemKey>> jobs = ChiselEncoding.decodeAll(sent);
+            boolean ok = jobs.size() == 2
+                    && jobs.stream().anyMatch(j -> j.input().prototype().is(zinc) && j.target().prototype().is(step) && j.count() == 2)
+                    && jobs.stream().anyMatch(j -> j.input().prototype().is(zinc) && j.target().prototype().is(panel) && j.count() == 1);
+            check("sent saw order carries the saw jobs (zinc -> steps x2, zinc -> panels x1)", ok, String.valueOf(jobs.stream()
+                    .map(j -> j.input() + "->" + j.target() + "x" + j.count()).toList()));
+        });
+    }
+
+    private static RecipeHolder<?> sawRecipe(String path) {
+        return mc().level.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath("create", path)).orElse(null);
+    }
+
+    private CraftableBigItemStack sawCraftable(Item target) {
+        StockKeeperRequestScreen screen = keeper();
+        if (screen == null)
+            return null;
+        for (CraftableBigItemStack c : screen.recipesToOrder)
+            if (!(c.recipe instanceof ChiselOrderRecipe) && c.stack.is(target))
+                return c;
+        return null;
     }
 
     /** "+" on Rechiseled's own group page must explain itself instead of silently doing nothing. */
