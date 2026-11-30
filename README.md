@@ -1,3 +1,6 @@
+> [!WARNING] 
+> This mod has been created with the help of AI. I have tested in game to make sure it functions as I wanted it to. I always recommend verifying the source code before implementing it into modpacks.
+
 # Create: Saw & Chisel Orders
 
 Addon for **Create** and **Rechiseled: Create** (NeoForge 1.21.1, Create 6.0.10). Order chiseled blocks and
